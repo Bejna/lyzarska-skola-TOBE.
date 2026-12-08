@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');const {H,seed,counts,tick,submit,decide,confirm}=require('./model.js');
+const now=Date.parse('2026-12-08T12:00:00Z'),d={child:'Jan',surname:'Test',birth:'2018-01-01',level:'Začátečník',fit:'ano',parent:'Eva',parentSurname:'Test',email:'eva@example.test',phone:'123456789',type:'Skupinová',slot:'A'};
+function test(name,fn){fn();console.log('PASS '+name)}
+test('Happy path + jednorázový token',()=>{let s=seed(),r=submit(s,d,now);assert.equal(counts(s,s.slots[0]).blocked,1);confirm(s,r.token,now+H);assert.equal(r.state,'Potvrzená');assert.equal(counts(s,s.slots[0]).occupied,1);assert.ok(r.teacher&&r.vest&&r.instructions);assert.throws(()=>confirm(s,r.token,now+H));});
+test('Povinná pole',()=>{let s=seed();assert.throws(()=>submit(s,{...d,fit:''},now));assert.equal(s.requests.length,0)});
+test('Věk a zdravotní způsobilost',()=>{let s=seed();assert.equal(submit(s,{...d,birth:'2025-01-01'},now).state,'Zamítnuta');assert.equal(submit(s,{...d,fit:'ne'},now).state,'Zamítnuta');assert.equal(counts(s,s.slots[0]).free,2)});
+test('Plno, urgence 4 h, nový termín',()=>{let s=seed(),r=submit(s,{...d,slot:'B'},now);assert.equal(r.state,'Eskalace kapacity');tick(s,now+4*H);tick(s,now+5*H);assert.equal(s.mail.filter(m=>m.subject==='Urgence koordinátora').length,1);decide(s,r.id,true,now+5*H,'15. 1. 2027 · 09:00','Eva Veselá');assert.equal(r.state,'Blokovaná (48 h)');assert.equal(counts(s,s.slots.at(-1)).free,0)});
+test('Plno, odmítnutí',()=>{let s=seed(),r=submit(s,{...d,slot:'B'},now);decide(s,r.id,false,now);assert.equal(r.state,'Zamítnuta (plno)')});
+test('24 h urgence jednou, 48 h expirace',()=>{let s=seed(),r=submit(s,d,now);tick(s,now+24*H);tick(s,now+25*H);assert.equal(s.mail.filter(m=>m.subject==='Připomenutí rezervace').length,1);tick(s,now+48*H);assert.equal(r.state,'Expirovaná');assert.equal(counts(s,s.slots[0]).free,2);assert.throws(()=>confirm(s,r.token,now+48*H))});
+test('Poslední místo, sekvenční žádosti',()=>{let s=seed(),v={...d,type:'Individuální',slot:'C'};submit(s,v,now);assert.equal(submit(s,v,now).state,'Eskalace kapacity');assert.equal(counts(s,s.slots[2]).free,0)});
+test('Neplatný token',()=>{let s=seed();assert.throws(()=>confirm(s,'wrong',now));assert.equal(s.requests.length,0)});
